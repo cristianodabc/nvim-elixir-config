@@ -108,6 +108,12 @@ return {
             phrase = function()
               return random_phrase(path)
             end,
+            -- the plugin passes no date, so it is read from the new note's file name
+            skyrim_date = function(ctx)
+              return require("config.skyrim_date").line(
+                ctx.destination_path or ctx.partial_note.path
+              )
+            end,
           },
         },
         workspaces = {

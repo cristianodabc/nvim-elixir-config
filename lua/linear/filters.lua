@@ -1,8 +1,11 @@
--- What the list shows: a view (my issues, a team's, a project's, or a search) and the filters on it (status, assignee,
--- label, priority), how they become Linear's `IssueFilter`, and the file that keeps the last choice.
+-- What the list shows: a view (my issues, a team's, a project's, a search, or a cycle) and the filters on it (status,
+-- assignee, label, priority), how they become Linear's `IssueFilter`, and the file that keeps the last choice.
 --   view: { kind = "mine" } | { kind = "team" | "project", id, name } | { kind = "search", term }
+--         | { kind = "cycle", id, team = { id, key, name }, cycle }, `cycle` as linear.api reads it
 --   filters: { status = { name, type }, assignee = { id, name }, label = name, priority = 0..4 }, each nil for any.
 --   An assignee's id is a user's, or M.ME or M.NOBODY.
+local cycle_view = require("linear.cycle_view")
+
 local M = {}
 
 M.ME = "me"
@@ -16,6 +19,7 @@ M.VIEWS = {
   { kind = "team", label = "Team" },
   { kind = "project", label = "Project" },
   { kind = "search", label = "Search" },
+  { kind = "cycle", label = "Cycle" },
 }
 
 function M.is_closed(status_type)
@@ -35,6 +39,8 @@ function M.query(view, filters)
   end
   if view.kind == "team" or view.kind == "project" then
     out[view.kind] = { id = { eq = view.id } }
+  elseif view.kind == "cycle" then
+    out.cycle = { id = { eq = view.id } }
   end
   if filters.status then
     out.state = { name = { eq = filters.status.name }, type = { eq = filters.status.type } }
@@ -48,10 +54,12 @@ function M.query(view, filters)
   return out
 end
 
--- The view's title: "My issues", "Engineering", "Search: port option".
+-- The view's title: "My issues", "Engineering", "Search: port option", "Engineering · Cycle 12".
 function M.title(view)
   if view.kind == "search" then
     return "Search: " .. (view.term or "")
+  elseif view.kind == "cycle" then
+    return view.team.name .. " · " .. cycle_view.label(view.cycle)
   end
   return view.kind == "mine" and "My issues" or view.name or "?"
 end
@@ -106,9 +114,12 @@ function M.load()
   return clean(decoded and type(saved) == "table" and saved or {})
 end
 
--- Saves the choice. A search is a one-time question, so it is not kept: the next list opens on my issues. Failing to
--- write is not worth interrupting for.
+-- Saves the choice. A search is a one-time question, so it is not kept: the next list opens on my issues. A cycle ends,
+-- so it is not kept either and the view saved before it stays. Failing to write is not worth interrupting for.
 function M.save(view, filters)
+  if view.kind == "cycle" then
+    view = (M.load())
+  end
   local saved = { view = view.kind ~= "search" and view or nil, filters = filters }
   pcall(vim.fn.writefile, { vim.json.encode(saved) }, M.file())
 end

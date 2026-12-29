@@ -100,6 +100,8 @@ Set it from a secret manager or an untracked shell file, never in this repositor
 | `<leader>ll`, `:Linear` | Issue list: yours, a team's, a project's, or a search, with filters |
 | `<leader>ln`, `:Linear ABC-123` | One issue, by identifier or link |
 | `<leader>l/` | Search every issue |
+| `<leader>lc`, `:Linear cycle` | Issues of the current cycle, with its dates and progress |
+| `<leader>lC`, `:Linear cycles` | A team's cycles: current, upcoming, and past |
 
 Inside the tab, `?` lists every key.
 
@@ -125,7 +127,7 @@ Plugin specifications are grouped by user-facing capability rather than one file
 
 - Telescope discovers projects below `~/Projects` and excludes `~/Projects/.worktrees` from its project history.
 - `OBSIDIAN_VAULT` must point to an existing vault before the Obsidian integration is used. The vault is also added to the project picker, and the Org agenda lives in its `agenda` folder.
-- Obsidian note templates come from the vault's `templates` folder. The `{{phrase}}` placeholder is filled with a random line of `templates/quotes.md`.
+- Obsidian note templates come from the vault's `templates` folder. The `{{phrase}}` placeholder is filled with a random line of `templates/quotes.md`, and `{{skyrim_date}}` with the note's day in the Skyrim calendar.
 - The worktree picker also lists the task worktrees of a [Firstmate](https://github.com/kunchenguid/firstmate) home, read from `FM_HOME` or `~/Projects/firstmate`. Without one, it lists only the repository's own worktrees.
 - `<leader>ta` follows the conventional Elixir `lib/` and `test/` layout. When no matching test exists, it creates a basic ExUnit test file.
 

@@ -28,6 +28,20 @@ return {
         end,
         desc = "Search Linear issues",
       },
+      {
+        "<leader>lc",
+        function()
+          require("linear").current_cycle()
+        end,
+        desc = "Linear current cycle",
+      },
+      {
+        "<leader>lC",
+        function()
+          require("linear").cycles()
+        end,
+        desc = "Linear cycles of a team",
+      },
     },
     -- status_order: "active" puts the statuses closest to done first, like Linear's lists; "workflow" goes from Backlog
     -- to Done, like its boards.

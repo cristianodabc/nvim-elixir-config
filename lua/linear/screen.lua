@@ -1,8 +1,9 @@
--- The Linear tab: one window and two pages, each its own scratch buffer swapped into the window: the issue list
--- (linear.list_view) and one issue (linear.issue_view). `<cr>` opens an issue, from the list or from another issue, and
--- `q` or `<bs>` goes back the way it came. Everything is read from Linear when it is opened and on `refresh`; going back
+-- The Linear tab: one window and three pages, each its own scratch buffer swapped into the window: the issue list
+-- (linear.list_view), a team's cycles (linear.cycle_view) and one issue (linear.issue_view). `<cr>` opens a cycle's
+-- issues in the list, or an issue, and `q` or `<bs>` goes back the way it came. Everything is read from Linear when it is opened and on `refresh`; going back
 -- shows what was read before. The keys come from linear.keymap, the hint line in the winbar from the same table.
 local api = require("linear.api")
+local cycle_view = require("linear.cycle_view")
 local filters = require("linear.filters")
 local hints = require("pr_review.hints")
 local issue_view = require("linear.issue_view")
@@ -17,8 +18,12 @@ local M = {}
 M.NS = vim.api.nvim_create_namespace("linear")
 -- The clock; checks pin it.
 M.now = os.time
--- The one session, or nil: { tab, win, page, list, issue, stack }. `stack` holds the issues to go back to.
+-- The one session, or nil: { tab, win, page, list, cycles, issue, stack }. `stack` holds the issues to go back to,
+-- `issue.home` the page under them, `list.from_cycles` says the list shows a cycle opened from the cycles page, and
+-- `cycles.came` keeps the list that page was opened from.
 M.session = nil
+-- Counts the cycle requests asked for, so only the last one opens anything.
+M.asked = 0
 
 local function notify(text, level)
   vim.notify("Linear: " .. text:gsub("^Linear: ", ""), level or vim.log.levels.INFO)
@@ -99,9 +104,13 @@ function M.context(S)
     item = item,
     identifier = item and item.identifier,
     url = item and item.url,
+    closes = S.page == "list" and not S.list.from_cycles
+      or S.page == "cycles" and not S.cycles.came,
   }
   if S.page == "list" then
     ctx.issue_url = ctx.url
+    return ctx
+  elseif S.page == "cycles" then
     return ctx
   end
   local data = S.issue.data
@@ -150,6 +159,20 @@ function M.draw_list(S)
   draw(S, "list", built, at)
 end
 
+function M.draw_cycles(S)
+  if not valid_buf(S.cycles.buf) then
+    return
+  end
+  local at = spot(S, "cycles")
+  local fresh = S.cycles.data and not S.cycles.placed
+  local built = cycle_view.build(S.cycles, { now = M.now(), width = width(S) })
+  if fresh then
+    S.cycles.placed = true
+    at = built.first and { row = built.first } or at
+  end
+  draw(S, "cycles", built, at)
+end
+
 function M.draw_issue(S)
   if not valid_buf(S.issue.buf) then
     return
@@ -170,11 +193,7 @@ function M.draw_issue(S)
 end
 
 local function redraw(S)
-  if S.page == "list" then
-    M.draw_list(S)
-  else
-    M.draw_issue(S)
-  end
+  M["draw_" .. S.page](S)
 end
 
 -- Reads the list again. An answer older than the last read is dropped. The rows read before stay until the new ones
@@ -194,11 +213,38 @@ function M.load_list(S, announce)
       failed(err)
     else
       list.state, list.data = "ready", data
+      if data.cycle then
+        list.view.cycle = data.cycle
+      end
       if announce then
         notify(("refreshed, %d issue%s"):format(#data.issues, #data.issues == 1 and "" or "s"))
       end
     end
     M.draw_list(S)
+  end)
+end
+
+-- Reads the team's cycles again, like `load_list`.
+function M.load_cycles(S, announce)
+  local page = S.cycles
+  page.epoch = page.epoch + 1
+  local epoch = page.epoch
+  page.state, page.error = "loading", nil
+  M.draw_cycles(S)
+  api.fetch_cycles(page.team.id, function(err, nodes, more)
+    if page.epoch ~= epoch or M.session ~= S then
+      return
+    end
+    if err then
+      page.state, page.error = "error", err
+      failed(err)
+    else
+      page.state, page.data = "ready", { cycles = nodes, more = more }
+      if announce then
+        notify(("refreshed, %d cycle%s"):format(#nodes, #nodes == 1 and "" or "s"))
+      end
+    end
+    M.draw_cycles(S)
   end)
 end
 
@@ -230,6 +276,7 @@ end
 
 local WINDOW = {
   list = { wrap = false },
+  cycles = { wrap = false },
   issue = { wrap = true, linebreak = true, breakindent = true },
 }
 
@@ -261,6 +308,8 @@ function M.show_issue(S, identifier)
       return M.load_issue(S)
     end
     table.insert(S.stack, { id = issue.id, data = issue.data, at = spot(S, "issue") })
+  else
+    issue.home = S.page
   end
   issue.id, issue.data, issue.built = identifier, nil, nil
   swap(S, "issue")
@@ -268,9 +317,33 @@ function M.show_issue(S, identifier)
   pcall(vim.api.nvim_win_set_cursor, S.win, { 1, 0 })
 end
 
--- Goes back to the issue this one was opened from, else to the list; from the list, closes the tab.
+-- The list the cycles page was opened from, as it was.
+local function show_came(S)
+  local came = S.cycles.came
+  S.cycles.came = nil
+  S.list.epoch = S.list.epoch + 1
+  S.list.from_cycles = nil
+  for _, field in ipairs({ "view", "data", "state", "error", "placed" }) do
+    S.list[field] = came[field]
+  end
+  swap(S, "list")
+  if came.state == "loading" then
+    return M.load_list(S)
+  end
+  M.draw_list(S)
+  restore(S, "list", came.at)
+  M.update_hint(S)
+end
+
+-- Goes back to the issue this one was opened from, else to the page under it; from a cycle opened from the cycles, to
+-- the cycles; from the cycles, to the list they were opened from. With nothing to go back to, closes the tab.
 function M.back(S)
-  if S.page == "list" then
+  if S.page == "list" and S.list.from_cycles then
+    swap(S, "cycles")
+    return M.draw_cycles(S)
+  elseif S.page == "cycles" and S.cycles.came then
+    return show_came(S)
+  elseif S.page ~= "issue" then
     return M.close(S)
   end
   local issue = S.issue
@@ -278,6 +351,10 @@ function M.back(S)
   issue.epoch = issue.epoch + 1
   local last = table.remove(S.stack)
   if not last then
+    if issue.home == "cycles" then
+      swap(S, "cycles")
+      return M.draw_cycles(S)
+    end
     return show_list(S)
   end
   issue.id, issue.data, issue.error, issue.built = last.id, last.data, nil, nil
@@ -291,7 +368,7 @@ end
 
 local function wipe(S)
   pcall(vim.api.nvim_del_augroup_by_id, S.group)
-  for _, buf in ipairs({ S.list.buf, S.issue.buf }) do
+  for _, buf in ipairs({ S.list.buf, S.cycles.buf, S.issue.buf }) do
     if valid_buf(buf) then
       pcall(vim.api.nvim_buf_delete, buf, { force = true })
     end
@@ -339,6 +416,7 @@ local function open_tab()
     prev_tab = vim.api.nvim_get_current_tabpage(),
     page = "list",
     list = { view = saved_view, filters = saved_filters, epoch = 0 },
+    cycles = { epoch = 0 },
     issue = { epoch = 0 },
     stack = {},
     group = vim.api.nvim_create_augroup("LinearScreen", { clear = true }),
@@ -348,7 +426,7 @@ local function open_tab()
   S.tab = vim.api.nvim_get_current_tabpage()
   S.win = vim.api.nvim_get_current_win()
   local placeholder = vim.api.nvim_get_current_buf()
-  S.list.buf, S.issue.buf = buffer(S, "list"), buffer(S, "issue")
+  S.list.buf, S.cycles.buf, S.issue.buf = buffer(S, "list"), buffer(S, "cycles"), buffer(S, "issue")
   swap(S, "list")
   if valid_buf(placeholder) then
     pcall(vim.api.nvim_buf_delete, placeholder, { force = true })
@@ -378,19 +456,153 @@ local function open_tab()
   return S
 end
 
--- The list, read again even when it is open.
+-- The list, read again even when it is open. After a cycle, the view saved before it.
 function M.open_list()
   local S = open_tab()
   S.stack = {}
   S.issue.epoch = S.issue.epoch + 1
+  S.list.from_cycles = nil
+  if S.list.view.kind == "cycle" then
+    S.list.view, S.list.filters = filters.load()
+    S.list.data, S.list.placed = nil, nil
+  end
   swap(S, "list")
   M.load_list(S)
 end
 
--- What `:Linear` takes: "" for the list, or one issue as ABC-123 or its link.
+local function pick(items, prompt, cb)
+  vim.ui.select(items, {
+    prompt = prompt,
+    format_item = function(item)
+      return item.label
+    end,
+  }, function(item)
+    if item then
+      cb(item)
+    end
+  end)
+end
+
+-- Reads your teams and calls `cb` with those that use cycles; says so when none does. The answer is dropped when
+-- another cycle request or another Linear tab came after it.
+local function with_cycle_teams(cb)
+  M.asked = M.asked + 1
+  local asked, from = M.asked, M.session
+  api.fetch_my_teams(function(err, teams)
+    if M.asked ~= asked or M.session ~= from then
+      return
+    end
+    if err then
+      return failed(err)
+    end
+    local with = vim.tbl_filter(function(team)
+      return team.cyclesEnabled
+    end, teams)
+    if #with == 0 then
+      return notify("none of your teams uses cycles", vim.log.levels.WARN)
+    end
+    cb(with)
+  end)
+end
+
+local function team_label(team)
+  return ("%s (%s)"):format(team.name, team.key)
+end
+
+-- `cb` with the only team, or with the one picked.
+local function pick_team(teams, prompt, label, cb)
+  if #teams == 1 then
+    return cb(teams[1])
+  end
+  local items = {}
+  for _, team in ipairs(teams) do
+    items[#items + 1] = { label = label(team), team = team }
+  end
+  pick(items, prompt, function(item)
+    cb(item.team)
+  end)
+end
+
+-- Shows a cycle's issues in the list; `from_cycles` when `q` should go back to the cycles page.
+local function show_cycle(S, team, cycle, from_cycles)
+  S.stack = {}
+  S.issue.epoch = S.issue.epoch + 1
+  S.list.view = {
+    kind = "cycle",
+    id = cycle.id,
+    team = { id = team.id, key = team.key, name = team.name },
+    cycle = cycle,
+  }
+  S.list.from_cycles = from_cycles or nil
+  S.list.data, S.list.placed = nil, nil
+  swap(S, "list")
+  M.load_list(S)
+end
+
+-- The current cycle of your team; asks which when more than one of your teams has one.
+function M.current_cycle()
+  with_cycle_teams(function(teams)
+    local current = vim.tbl_filter(function(team)
+      return team.activeCycle ~= nil
+    end, teams)
+    if #current == 0 then
+      local keys = vim.tbl_map(function(team)
+        return team.key
+      end, teams)
+      return notify(
+        ("no current cycle in %s; :Linear cycles lists the others"):format(table.concat(keys, ", ")),
+        vim.log.levels.WARN
+      )
+    end
+    pick_team(current, "Show the current cycle of which team?", function(team)
+      return ("%s · %s"):format(team_label(team), cycle_view.label(team.activeCycle))
+    end, function(team)
+      show_cycle(open_tab(), team, team.activeCycle)
+    end)
+  end)
+end
+
+local function show_cycles(team)
+  local S = open_tab()
+  -- The list to go back to: not the one a cycle of this page replaced it with.
+  if S.page ~= "cycles" and not S.list.from_cycles then
+    local list = S.list
+    list.from_cycles = nil
+    S.cycles.came = list.state
+        and {
+          view = list.view,
+          data = list.data,
+          state = list.state,
+          error = list.error,
+          placed = list.placed,
+          at = spot(S, "list"),
+        }
+      or nil
+  end
+  S.stack = {}
+  S.issue.epoch = S.issue.epoch + 1
+  S.cycles.team = { id = team.id, key = team.key, name = team.name }
+  S.cycles.data, S.cycles.placed = nil, nil
+  swap(S, "cycles")
+  M.load_cycles(S)
+end
+
+-- A team's cycles; asks which team when you have more than one.
+function M.cycles()
+  with_cycle_teams(function(teams)
+    pick_team(teams, "Show the cycles of which team?", team_label, show_cycles)
+  end)
+end
+
+-- What `:Linear` takes: "" for the list, "cycle" or "cycles", or one issue as ABC-123 or its link.
 function M.open(arg)
-  if vim.trim(arg or "") == "" then
+  local word = vim.trim(arg or ""):lower()
+  if word == "" then
     return M.open_list()
+  elseif word == "cycle" then
+    return M.current_cycle()
+  elseif word == "cycles" then
+    return M.cycles()
   end
   local identifier = ref.parse(arg)
   if not identifier then
@@ -404,16 +616,15 @@ function M.refresh(S)
   if not S then
     return notify("nothing is open to refresh; :Linear opens the issues", vim.log.levels.WARN)
   end
-  if S.page == "list" then
-    return M.load_list(S, true)
-  end
-  M.load_issue(S, true)
+  M["load_" .. S.page](S, true)
 end
 
--- `<cr>`: an issue, the view row or the filter row.
+-- `<cr>`: an issue, a cycle, the view row or the filter row.
 function M.open_item(S, ctx)
   if ctx.identifier then
     return M.show_issue(S, ctx.identifier)
+  elseif ctx.kind == "cycle" then
+    return show_cycle(S, S.cycles.team, ctx.item.cycle, true)
   elseif ctx.kind == "view" then
     return M.choose_view(S, "menu")
   elseif ctx.kind == "filters" then
@@ -446,19 +657,6 @@ local function changed(S)
   M.load_list(S)
 end
 
-local function pick(items, prompt, cb)
-  vim.ui.select(items, {
-    prompt = prompt,
-    format_item = function(item)
-      return item.label
-    end,
-  }, function(item)
-    if item then
-      cb(item)
-    end
-  end)
-end
-
 -- Picks from what `fetch(cb)` reads, each node turned into an item by `item_of`, after the `fixed` ones.
 local function pick_fetched(S, fetch, prompt, fixed, item_of, cb)
   fetch(function(err, nodes)
@@ -478,6 +676,7 @@ end
 
 local function set_view(S, new)
   if not vim.deep_equal(S.list.view, new) then
+    S.list.from_cycles = nil
     S.list.view = new
     changed(S)
   end
@@ -522,6 +721,8 @@ function VIEWS.menu(S)
       { kind = "team", label = "A team's issues…" },
       { kind = "project", label = "A project's issues…" },
       { kind = "search", label = "Search every issue…" },
+      { kind = "cycle", label = "The current cycle" },
+      { kind = "cycles", label = "A team's cycles…" },
     },
     "Show which issues?",
     function(item)
@@ -530,7 +731,15 @@ function VIEWS.menu(S)
   )
 end
 
--- Switches the list: `kind` is mine, team, project, search or menu.
+function VIEWS.cycle()
+  M.current_cycle()
+end
+
+function VIEWS.cycles()
+  M.cycles()
+end
+
+-- Switches the list: `kind` is mine, team, project, search, cycle, cycles or menu.
 function M.choose_view(S, kind)
   VIEWS[kind](S)
 end
@@ -648,6 +857,7 @@ function M.search()
     S.stack = {}
     S.issue.epoch = S.issue.epoch + 1
     S.list.view = { kind = "search", term = text }
+    S.list.from_cycles = nil
     S.list.data, S.list.placed = nil, nil
     swap(S, "list")
     M.load_list(S)

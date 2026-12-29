@@ -20,9 +20,13 @@ M.CLOSED_LIMIT = 50
 M.SEARCH_LIMIT = 100
 M.CHOICE_LIMIT = 1000
 M.ACTIVITY_LIMIT = 500
+M.CYCLE_LIMIT = 200
+M.COUNT_LIMIT = 1000
 
 local STATE = "state { id name type color position }"
 local USER = "{ id name displayName }"
+local CYCLE =
+  "id number name startsAt endsAt isActive isFuture issueCountHistory completedIssueCountHistory"
 local PAGE_INFO = "pageInfo { hasNextPage endCursor }"
 local ROW = "id identifier title url priority updatedAt "
   .. STATE
@@ -61,6 +65,23 @@ M.QUERIES = {
     .. " } }",
   teams = "query Teams($first: Int!, $after: String) {"
     .. " teams(first: $first, after: $after) { nodes { id key name } "
+    .. PAGE_INFO
+    .. " } }",
+  myTeams = "query MyTeams($first: Int!, $after: String) { viewer {"
+    .. " teams(first: $first, after: $after) { nodes { id key name cyclesEnabled activeCycle { "
+    .. CYCLE
+    .. " } } "
+    .. PAGE_INFO
+    .. " } } }",
+  cycles = "query Cycles($filter: CycleFilter, $first: Int!, $after: String) {"
+    .. " cycles(filter: $filter, first: $first, after: $after) { nodes { "
+    .. CYCLE
+    .. " } "
+    .. PAGE_INFO
+    .. " } }",
+  cycle = "query Cycle($id: String!) { cycle(id: $id) { " .. CYCLE .. " } }",
+  cycleCounts = "query CycleCounts($filter: IssueFilter, $first: Int!, $after: String) {"
+    .. " issues(filter: $filter, first: $first, after: $after) { nodes { id state { type } cycle { id } } "
     .. PAGE_INFO
     .. " } }",
   projects = "query Projects($first: Int!, $after: String) {"
@@ -230,8 +251,53 @@ local function together(jobs, cb)
   end
 end
 
--- The issues of a view with its filters: `cb(err, { issues, more = { open, closed, search } })`. Open and closed issues
--- are read separately, so a long history of closed ones never pushes open ones out.
+-- What Linear's cycle progress leaves out of a cycle's issues.
+local UNCOUNTED = { triage = true, canceled = true, duplicate = true }
+
+-- Sets `counts = { done, all }` on each cycle that still runs or is to come, from its issues as they are now: Linear's
+-- daily counts lag and can be empty for a current cycle. A past one keeps the daily counts, since its unfinished issues
+-- have moved on. Past COUNT_LIMIT issues none is set. Calls `cb(err)`.
+function M.count_cycles(cycles, cb)
+  local running = {}
+  for _, cycle in ipairs(cycles) do
+    if cycle.isActive or cycle.isFuture then
+      running[cycle.id] = cycle
+    end
+  end
+  if not next(running) then
+    return cb()
+  end
+  local ids = vim.tbl_keys(running)
+  table.sort(ids)
+  collect(
+    M.QUERIES.cycleCounts,
+    { filter = { cycle = { id = { ["in"] = ids } } } },
+    function(data)
+      return data.issues
+    end,
+    M.COUNT_LIMIT,
+    function(err, nodes, more)
+      if err or more then
+        return cb(err)
+      end
+      for _, cycle in pairs(running) do
+        cycle.counts = { 0, 0 }
+      end
+      for _, issue in ipairs(nodes) do
+        local cycle = issue.cycle and running[issue.cycle.id]
+        if cycle and not UNCOUNTED[issue.state.type] then
+          cycle.counts[1] = cycle.counts[1] + (issue.state.type == "completed" and 1 or 0)
+          cycle.counts[2] = cycle.counts[2] + 1
+        end
+      end
+      cb()
+    end
+  )
+end
+
+-- The issues of a view with its filters: `cb(err, { issues, more = { open, closed, search }, cycle })`. Open and closed
+-- issues are read separately, so a long history of closed ones never pushes open ones out. A cycle is read whole, its
+-- closed issues too, and comes with its counts as they are now.
 function M.fetch_list(view, chosen, cb)
   local filter = filters.query(view, chosen)
   if view.kind == "search" then
@@ -255,7 +321,24 @@ function M.fetch_list(view, chosen, cb)
     stream(closed and "closed" or "open", filter.state, M.OPEN_LIMIT)
   else
     stream("open", { type = { nin = filters.CLOSED } }, M.OPEN_LIMIT)
-    stream("closed", { type = { ["in"] = filters.CLOSED } }, M.CLOSED_LIMIT)
+    stream(
+      "closed",
+      { type = { ["in"] = filters.CLOSED } },
+      view.kind == "cycle" and M.OPEN_LIMIT or M.CLOSED_LIMIT
+    )
+  end
+  if view.kind == "cycle" then
+    jobs.cycle = function(done)
+      M.graphql(M.QUERIES.cycle, { id = view.id }, function(err, data)
+        local cycle = data and data.cycle
+        if not cycle then
+          return done(err or "Linear has no such cycle that you can read")
+        end
+        M.count_cycles({ cycle }, function(count_err)
+          done(count_err, cycle)
+        end)
+      end)
+    end
   end
   together(jobs, function(err, results)
     if err then
@@ -268,8 +351,32 @@ function M.fetch_list(view, chosen, cb)
         more[name] = results[name].more
       end
     end
-    cb(nil, { issues = issues, more = more })
+    cb(nil, { issues = issues, more = more, cycle = results.cycle and results.cycle.nodes })
   end)
+end
+
+-- The teams you belong to, each with `cyclesEnabled` and its current cycle in `activeCycle`.
+function M.fetch_my_teams(cb)
+  collect(M.QUERIES.myTeams, {}, function(data)
+    return data.viewer and data.viewer.teams
+  end, M.CHOICE_LIMIT, cb)
+end
+
+-- A team's cycles, newest first, up to CYCLE_LIMIT: `cb(err, cycles, more)`.
+function M.fetch_cycles(team_id, cb)
+  root(
+    "cycles",
+    { filter = { team = { id = { eq = team_id } } } },
+    M.CYCLE_LIMIT,
+    function(err, cycles, more)
+      if err then
+        return cb(err)
+      end
+      M.count_cycles(cycles, function(count_err)
+        cb(count_err, cycles, more)
+      end)
+    end
+  )
 end
 
 -- One issue by identifier (ABC-123) or id, with all its comments and history up to ACTIVITY_LIMIT of each. The node's
@@ -349,7 +456,8 @@ end
 
 -- The statuses to filter by, a team's own in a team's view.
 function M.fetch_statuses(view, cb)
-  local vars = view.kind == "team" and { filter = { team = { id = { eq = view.id } } } } or {}
+  local team = view.kind == "team" and view.id or view.kind == "cycle" and view.team.id
+  local vars = team and { filter = { team = { id = { eq = team } } } } or {}
   root("workflowStates", vars, M.CHOICE_LIMIT, cb)
 end
 

@@ -3,6 +3,7 @@
 -- labels, the assignee and the last update on the right. `build` is pure: checks feed it sample data with a pinned
 -- clock. linear.screen draws it.
 local conversation = require("pr_review.conversation")
+local cycle_view = require("linear.cycle_view")
 local filters = require("linear.filters")
 local list = require("pr_review.list")
 local marks = require("linear.marks")
@@ -142,6 +143,9 @@ function M.build(page, opts)
     { " Linear", "PRReviewSection" },
     { "  " .. filters.title(page.view), "PRReviewTitle" },
   })
+  if page.view.kind == "cycle" then
+    w.add(" " .. cycle_view.summary(page.view.cycle, now), "PRReviewMeta")
+  end
   local chips = { { " " } }
   for i, view in ipairs(filters.VIEWS) do
     local active = view.kind == page.view.kind

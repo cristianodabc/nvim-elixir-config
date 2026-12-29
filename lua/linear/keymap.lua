@@ -4,21 +4,23 @@
 -- never mapped, so they stay nvim's own.
 --
 -- An entry: { id, group, desc, keys, alias, pages, hint, when, menu, run }
---   pages: "list" and "issue"; both when nil. hint: the hint-line label (string or function(ctx)); when(ctx): whether it
+--   pages: "list", "cycles" and "issue"; all when nil. hint: the hint-line label (string or function(ctx)); when(ctx): whether it
 --   applies at the cursor (hint and menu); menu: the cursor menu's label.
--- A context is { page, view, kind, item, identifier, url }: `kind` is the row's item kind (linear.list_view,
--- linear.issue_view), `identifier` the issue `<cr>` opens, `url` where the browser key goes.
+-- A context is { page, view, kind, item, identifier, url, closes }: `kind` is the row's item kind (linear.list_view,
+-- linear.cycle_view, linear.issue_view), `identifier` the issue `<cr>` opens, `url` where the browser key goes and
+-- `closes` whether going back closes the tab.
 local M = {}
 
 M.PREFIX = "<leader>l"
 M.GROUP = "Linear"
 M.ICON = { icon = "◐", color = "purple" }
 M.GROUPS = { "Navigate", "Show", "Filter", "View" }
-M.PAGES = { "list", "issue" }
+M.PAGES = { "list", "cycles", "issue" }
 -- Letters the global entry keys take after PREFIX (plugins/linear.lua); an alias never uses them.
-M.ENTRY_LETTERS = { "l", "n", "/" }
+M.ENTRY_LETTERS = { "l", "n", "/", "c", "C" }
 
 local LIST = { "list" }
+local LISTS = { "list", "cycles" }
 
 local function screen()
   return require("linear.screen")
@@ -45,6 +47,9 @@ local function open_label(ctx)
   if ctx.identifier then
     return "open " .. ctx.identifier
   end
+  if ctx.kind == "cycle" then
+    return "open " .. require("linear.cycle_view").number(ctx.item.cycle)
+  end
   return ({ view = "switch", filters = "filters" })[ctx.kind]
 end
 
@@ -52,7 +57,7 @@ M.KEYS = {
   {
     id = "open",
     group = "Navigate",
-    desc = "Open the issue under the cursor: a row, a sub-issue, the parent, a related issue, or an ABC-123 in the text",
+    desc = "Open what is under the cursor: a cycle, a row, a sub-issue, the parent, a related issue, or an ABC-123",
     keys = { "<cr>" },
     alias = "o",
     hint = open_label,
@@ -69,11 +74,11 @@ M.KEYS = {
   {
     id = "back",
     group = "Navigate",
-    desc = "Go back: to the issue you came from, or to the list; on the list, close the tab",
+    desc = "Go back: to the issue, the cycles or the list you came from; else close the tab",
     keys = { "q", "<bs>" },
     alias = "q",
     hint = function(ctx)
-      return ctx.page == "list" and "close" or "back"
+      return ctx.closes and "close" or "back"
     end,
     when = always,
     run = function(S)
@@ -120,13 +125,39 @@ M.KEYS = {
     run = show("search"),
   },
   {
+    id = "current_cycle",
+    group = "Show",
+    desc = "The issues of the current cycle",
+    keys = { "g5" },
+    alias = "5",
+    pages = LISTS,
+    menu = "Show the current cycle",
+    when = always,
+    run = function()
+      screen().current_cycle()
+    end,
+  },
+  {
+    id = "cycles",
+    group = "Show",
+    desc = "A team's cycles: current, upcoming and past",
+    keys = { "g6" },
+    alias = "6",
+    pages = LISTS,
+    menu = "List a team's cycles",
+    when = always,
+    run = function()
+      screen().cycles()
+    end,
+  },
+  {
     id = "views",
     group = "Show",
-    desc = "Pick what to show: my issues, a team, a project or a search",
+    desc = "Pick what to show: my issues, a team, a project, a search or a cycle",
     keys = { "gV" },
     alias = "v",
     pages = LIST,
-    menu = "Show my issues, a team, a project or a search",
+    menu = "Show something else…",
     when = always,
     run = show("menu"),
   },
@@ -196,7 +227,7 @@ M.KEYS = {
   {
     id = "refresh",
     group = "View",
-    desc = "Fetch the list or the issue again from Linear (:LinearRefresh)",
+    desc = "Fetch the list, the cycles or the issue again from Linear (:LinearRefresh)",
     keys = { "r", "R" },
     alias = "r",
     hint = "refresh",
@@ -331,7 +362,7 @@ function M.help_lines()
           table.concat(entry.keys, " "),
           M.PREFIX .. entry.alias,
           entry.desc,
-          entry.pages and " (list)" or ""
+          entry.pages and (" (" .. table.concat(entry.pages, ", ") .. ")") or ""
         )
       end
     end
@@ -340,7 +371,8 @@ function M.help_lines()
   vim.list_extend(lines, {
     "Moving and searching are nvim's own: j k gg G <c-d> <c-u>, / then n and N.",
     "On the list, <cr> on the view row or the filter row changes it.",
-    "Anywhere: <leader>ll the list, <leader>ln an issue by ABC-123 or link, <leader>l/ a search.",
+    "Anywhere: <leader>ll the list, <leader>ln an issue by ABC-123 or link, <leader>l/ a search,",
+    "<leader>lc the current cycle, <leader>lC a team's cycles.",
     "Nothing here changes an issue. q or <esc> closes this window.",
   })
   return lines
