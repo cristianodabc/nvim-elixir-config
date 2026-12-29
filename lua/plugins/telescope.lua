@@ -68,6 +68,7 @@ return {
       end
 
       prune_worktree_projects()
+      require("config.vault").ensure_project(vim.fn.stdpath("data") .. "/telescope-projects.txt")
 
       require("telescope").setup({
         defaults = {
@@ -109,7 +110,7 @@ return {
       {
         "<leader>gC",
         "<cmd>Telescope git_bcommits_range<cr>",
-        mode = "v",
+        mode = "x",
         desc = "Commits for selection",
       },
       { "<leader>gs", "<cmd>Telescope git_status<cr>", desc = "Status" },

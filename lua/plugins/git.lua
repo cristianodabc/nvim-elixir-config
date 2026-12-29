@@ -18,10 +18,10 @@ return {
       {
         "<leader>ghs",
         "<cmd>Gitsigns stage_hunk<cr>",
-        mode = { "n", "v" },
+        mode = { "n", "x" },
         desc = "Stage hunk (toggles)",
       },
-      { "<leader>ghr", "<cmd>Gitsigns reset_hunk<cr>", mode = { "n", "v" }, desc = "Reset hunk" },
+      { "<leader>ghr", "<cmd>Gitsigns reset_hunk<cr>", mode = { "n", "x" }, desc = "Reset hunk" },
       { "<leader>ghS", "<cmd>Gitsigns stage_buffer<cr>", desc = "Stage buffer" },
       { "<leader>ghR", "<cmd>Gitsigns reset_buffer<cr>", desc = "Reset buffer" },
       { "<leader>ghp", "<cmd>Gitsigns preview_hunk<cr>", desc = "Preview hunk" },
@@ -117,25 +117,11 @@ return {
         desc = "GitHub Issues (all)",
       },
       {
-        "<leader>gp",
-        function()
-          Snacks.picker.gh_pr()
-        end,
-        desc = "GitHub Pull Requests (open)",
-      },
-      {
-        "<leader>gP",
-        function()
-          Snacks.picker.gh_pr({ state = "all" })
-        end,
-        desc = "GitHub Pull Requests (all)",
-      },
-      {
         "<leader>glo",
         function()
           Snacks.gitbrowse({ what = "permalink" })
         end,
-        mode = { "n", "v" },
+        mode = { "n", "x" },
         desc = "Open Git permalink",
       },
       {
@@ -150,7 +136,7 @@ return {
             end,
           })
         end,
-        mode = { "n", "v" },
+        mode = { "n", "x" },
         desc = "Copy Git permalink",
       },
     },

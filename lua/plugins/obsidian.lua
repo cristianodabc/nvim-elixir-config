@@ -1,16 +1,4 @@
-local function vault_path()
-  local env_path = vim.env.OBSIDIAN_VAULT
-
-  if not env_path or env_path == "" then
-    return
-  end
-
-  local path = vim.fn.expand(env_path:gsub("\\ ", " "):gsub("\\~", "~"))
-
-  if vim.fn.isdirectory(path) == 1 then
-    return path
-  end
-end
+local vault_path = require("config.vault").path
 
 local function note_id(title, dir)
   if type(title) ~= "string" then
@@ -37,6 +25,44 @@ local function note_id(title, dir)
   end
 
   return candidate
+end
+
+local templates_folder = "templates"
+local quotes_file = "quotes.md"
+local fallback_phrase = "Hear ye, hear ye: the realm awakes, and the quests await."
+
+math.randomseed(os.time() + math.floor(vim.uv.hrtime() % 1000003))
+
+local function random_phrase(vault)
+  local ok, phrase = pcall(function()
+    local file = io.open(vault .. "/" .. templates_folder .. "/" .. quotes_file, "r")
+
+    if not file then
+      return nil
+    end
+
+    local lines = {}
+
+    for line in file:lines() do
+      line = vim.trim(line)
+
+      if line ~= "" then
+        lines[#lines + 1] = line
+      end
+    end
+
+    file:close()
+
+    if #lines > 0 then
+      return lines[math.random(#lines)]
+    end
+  end)
+
+  if ok and type(phrase) == "string" and phrase ~= "" then
+    return phrase
+  end
+
+  return fallback_phrase
 end
 
 return {
@@ -77,7 +103,12 @@ return {
           name = "telescope.nvim",
         },
         templates = {
-          folder = "blueprints",
+          folder = templates_folder,
+          substitutions = {
+            phrase = function()
+              return random_phrase(path)
+            end,
+          },
         },
         workspaces = {
           {

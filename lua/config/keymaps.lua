@@ -18,15 +18,15 @@ vim.keymap.set("n", "<C-Right>", "<cmd>vertical resize +2<cr>", { desc = "Increa
 -- Move lines up/down
 vim.keymap.set("n", "<A-j>", "<cmd>m .+1<cr>==", { desc = "Move line down" })
 vim.keymap.set("n", "<A-k>", "<cmd>m .-2<cr>==", { desc = "Move line up" })
-vim.keymap.set("v", "<A-j>", ":m '>+1<cr>gv=gv", { desc = "Move selection down" })
-vim.keymap.set("v", "<A-k>", ":m '<-2<cr>gv=gv", { desc = "Move selection up" })
+vim.keymap.set("x", "<A-j>", ":m '>+1<cr>gv=gv", { desc = "Move selection down" })
+vim.keymap.set("x", "<A-k>", ":m '<-2<cr>gv=gv", { desc = "Move selection up" })
 
 -- Better indenting
-vim.keymap.set("v", "<", "<gv", { desc = "Indent left and reselect" })
-vim.keymap.set("v", ">", ">gv", { desc = "Indent right and reselect" })
+vim.keymap.set("x", "<", "<gv", { desc = "Indent left and reselect" })
+vim.keymap.set("x", ">", ">gv", { desc = "Indent right and reselect" })
 
 -- Stay in visual mode when pasting
-vim.keymap.set("v", "p", '"_dP', { desc = "Paste without yanking" })
+vim.keymap.set("x", "p", "P", { desc = "Paste without yanking" })
 
 -- Buffer navigation
 vim.keymap.set("n", "<S-h>", "<cmd>bprevious<cr>", { desc = "Previous buffer" })
@@ -80,7 +80,7 @@ vim.keymap.set("n", "<leader>ba", function()
 
   for _, bufnr in ipairs(listed_buffers()) do
     -- Deleting a modified buffer errors instead of discarding it, which is the
-    -- behaviour we want here: unsaved work stays open. Terminals are forced
+    -- behavior we want here: unsaved work stays open. Terminals are forced
     -- for the same reason as above: E89 is about the job, not unsaved data.
     local delete = function()
       vim.cmd.bdelete({ args = { tostring(bufnr) }, bang = is_terminal(bufnr) })
@@ -111,6 +111,10 @@ end, { desc = "Switch worktree in tab" })
 vim.keymap.set("n", "<leader>gwt", function()
   require("config.worktree").tab()
 end, { desc = "Open worktree in new tab" })
+
+vim.keymap.set("n", "<leader>gwf", function()
+  require("config.worktree").tasks()
+end, { desc = "Switch to a Firstmate task worktree (all repos)" })
 
 -- Copy the current file path to the clipboard
 local function copy_path(modifier)

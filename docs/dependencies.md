@@ -15,7 +15,7 @@ This supplies Git, Make, and a C compiler. Lazy.nvim needs Git to download plugi
 ## 2. Required tools
 
 ```shell
-brew install neovim ripgrep fd tree-sitter-cli lazygit stylua lua-language-server
+brew install neovim ripgrep fd tree-sitter-cli lazygit stylua lua-language-server pandoc
 brew install --cask font-fira-code-nerd-font
 ```
 
@@ -28,6 +28,7 @@ brew install --cask font-fira-code-nerd-font
 | `lazygit` | Interactive Git interface | Snacks |
 | `stylua` | Formats Lua files | conform.nvim |
 | `lua-language-server` | Lua diagnostics, navigation, and completion | Neovim LSP and nvim-cmp |
+| `pandoc` | Renders feed entries as Markdown | feed.nvim |
 | Nerd Font | Supplies the icons used by the interface | Bufferline, Lualine, nvim-tree, devicons |
 
 Tree-sitter also uses the compiler, `curl`, and `tar` supplied by macOS and the command-line tools. Use Tree-sitter CLI 0.26.1 or newer and ripgrep 14 or newer.
@@ -52,17 +53,21 @@ Install only what you use.
 
 | Feature | Installation | Why it is needed |
 | --- | --- | --- |
-| Gleam | `brew install gleam` | Enables the configured Gleam language server |
+| Pull request reviewer | `brew install gh`, then `gh auth login` | Reads and writes pull requests, issues, and notifications |
+| Linear reader | `curl` 7.84 or newer and `LINEAR_API_KEY` | Reads issues from the Linear API |
+| Herdr | The [Herdr](https://herdr.dev) app | Sends code annotations to an agent from Neovim |
 | Obsidian | Obsidian app, `ripgrep`, and `OBSIDIAN_VAULT` | Opens the vault, searches notes, and launches the desktop app |
+| Org agenda | `OBSIDIAN_VAULT` | Keeps the agenda in the vault's `agenda` folder |
 | Tests | The current project's test runner | Allows vim-test to execute tests |
 
-Set the Obsidian vault without committing a machine-specific path:
+Set the Obsidian vault and the Linear key in your shell, without committing either:
 
 ```shell
 export OBSIDIAN_VAULT="/path/to/vault"
+export LINEAR_API_KEY="your-key"
 ```
 
-Keep database credentials in environment variables, not in this repository.
+Create the key in [Linear's settings](https://linear.app/settings/account/security).
 
 ## 5. Inline images and Mermaid diagrams
 

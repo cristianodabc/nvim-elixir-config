@@ -2,7 +2,6 @@ local filetypes = {
   "elixir",
   "heex",
   "eex",
-  "gleam",
   "lua",
   "vim",
   "vimdoc",
@@ -16,7 +15,6 @@ local indent_filetypes = {
   elixir = true,
   heex = true,
   eex = true,
-  gleam = true,
   lua = true,
   markdown = true,
 }

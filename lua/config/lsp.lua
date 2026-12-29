@@ -89,18 +89,6 @@ vim.api.nvim_create_autocmd("LspAttach", {
     vim.keymap.set("n", "K", function()
       show_dexter_hover(ev.buf)
     end, vim.tbl_extend("force", opts, { desc = "Hover documentation" }))
-    vim.keymap.set(
-      "n",
-      "gi",
-      vim.lsp.buf.implementation,
-      vim.tbl_extend("force", opts, { desc = "Go to implementation" })
-    )
-    vim.keymap.set(
-      "n",
-      "gr",
-      vim.lsp.buf.references,
-      vim.tbl_extend("force", opts, { desc = "Show references" })
-    )
 
     -- Actions
     vim.keymap.set(
@@ -180,16 +168,6 @@ if vim.fn.executable("dexter") == 1 then
   })
 
   vim.lsp.enable("dexter")
-end
-
-if vim.fn.executable("gleam") == 1 then
-  vim.lsp.config("gleam", {
-    cmd = { "gleam", "lsp" },
-    root_markers = { "gleam.toml", ".git" },
-    filetypes = { "gleam" },
-  })
-
-  vim.lsp.enable("gleam")
 end
 
 if vim.fn.executable("lua-language-server") == 1 then

@@ -1,6 +1,6 @@
 -- Style loaded at startup. toggle_theme tracks the live style in
 -- vim.g.onedark_style, so both must start from the same value.
-local default_style = "dark"
+local default_style = "darker"
 
 local function show_winbar()
   return vim.bo.buftype == "" and vim.api.nvim_buf_get_name(0) ~= ""
@@ -52,6 +52,9 @@ local function toggle_theme()
 
   local next_index = (current_index % #styles) + 1
   vim.g.onedark_style = styles[next_index]
+  -- onedark uses the light palette of every style while background=light,
+  -- so the background must follow the style or it sticks on light.
+  vim.o.background = styles[next_index] == "light" and "light" or "dark"
   require("onedark").setup({ style = styles[next_index] })
   require("onedark").load()
   vim.notify("Theme: " .. styles[next_index], vim.log.levels.INFO)
@@ -113,7 +116,6 @@ return {
         ui_select = true,
         sources = {
           gh_issue = {},
-          gh_pr = {},
         },
       },
       statuscolumn = { enabled = true },
@@ -147,13 +149,36 @@ return {
           theme = "auto",
           component_separators = { left = "|", right = "|" },
           section_separators = { left = "", right = "" },
+          -- The PR review and Linear tabs draw their own hint line in these windows' winbar, and the review its tab strip.
+          disabled_filetypes = {
+            winbar = { "prreview", "prreviewpanel", "prreviewtabs", "linear" },
+          },
         },
         sections = {
           lualine_a = { "mode" },
           lualine_b = { "branch", "diff", "diagnostics" },
           -- The winbar already shows the filename with its path.
           lualine_c = {},
-          lualine_x = { "encoding", "fileformat", "filetype" },
+          lualine_x = {
+            -- The unread GitHub notifications (lua/pr_review/notifications.lua); a click opens the list.
+            {
+              function()
+                return require("pr_review.notifications").status()
+              end,
+              cond = function()
+                return require("pr_review.notifications").count() > 0
+              end,
+              color = function()
+                return require("pr_review.notifications").color()
+              end,
+              on_click = function()
+                require("pr_review.notifications").popup()
+              end,
+            },
+            "encoding",
+            "fileformat",
+            "filetype",
+          },
           lualine_y = { "progress" },
           lualine_z = { "location" },
         },
