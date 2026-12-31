@@ -33,7 +33,7 @@ function M.text_width(width)
 end
 
 local function columns(text)
-  return vim.fn.strdisplaywidth(text)
+  return vim.api.nvim_strwidth(text)
 end
 
 -- The characters of `text` as { byte offset, columns, character }.
