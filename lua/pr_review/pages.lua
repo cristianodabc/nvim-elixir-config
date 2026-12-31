@@ -8,6 +8,7 @@ local checks = require("pr_review.checks")
 local commits = require("pr_review.commits")
 local conversation = require("pr_review.conversation")
 local hints = require("pr_review.hints")
+local inline_input = require("pr_review.inline_input")
 local panel = require("pr_review.panel")
 local tabs = require("pr_review.tabs")
 
@@ -102,6 +103,17 @@ local function buffer_of(S, page)
       hints.update_win(S, S.main_win)
     end,
   })
+  if page == "conversation" then
+    -- Coming back from a compose box: a new width the box held up is laid out now.
+    vim.api.nvim_create_autocmd("WinEnter", {
+      buffer = buf,
+      callback = function()
+        vim.schedule(function()
+          M.refit(S)
+        end)
+      end,
+    })
+  end
   return buf
 end
 
@@ -202,6 +214,22 @@ function M.draw(S, page)
     S.memo[page] = nil
   else
     S.memo[page] = spot
+  end
+end
+
+-- Lays Conversation out again when its window has another width, because its cards are drawn to fit it. A compose box
+-- open in it holds this up: a redraw would close the box.
+function M.refit(S)
+  local built = S.page_built.conversation
+  if S.page ~= "conversation" or not built or not vim.api.nvim_win_is_valid(S.main_win) then
+    return
+  end
+  local box = inline_input.current()
+  if box and box.abuf == S.page_bufs.conversation then
+    return
+  end
+  if built.width ~= vim.api.nvim_win_get_width(S.main_win) then
+    M.draw(S, "conversation")
   end
 end
 

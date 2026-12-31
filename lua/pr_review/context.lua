@@ -10,6 +10,7 @@
 --   issue: on Conversation, the issue or pull request reference `<cr>` opens on the issue screen ({ owner, name,
 --   number }): a Linked row's issue, or a `#12`, `owner/name#12` or issue link under the cursor (anywhere on an event
 --   row that names one).
+local cards = require("pr_review.cards")
 local issue_ref = require("pr_review.issue_ref")
 local review = require("pr_review.review")
 
@@ -39,6 +40,8 @@ local function issue_at(S, item, row, col)
     return nil
   end
   local line = vim.api.nvim_buf_get_lines(buf, row - 1, row, false)[1]
+  local built = S.page_built and S.page_built.conversation
+  line, col = cards.unwrap(built and built.sources and built.sources[row], line, col)
   local ref = line and issue_ref.at(line, col or -1, repo, item.kind == "event")
   if
     ref

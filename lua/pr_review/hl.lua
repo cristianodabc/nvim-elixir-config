@@ -45,6 +45,11 @@ local LINKS = {
   PRReviewSha = "Number",
   PRReviewBranch = "Directory",
   PRReviewAssoc = "Comment",
+  -- The borders of the Conversation cards: a plain one, a bot's, and a review that approved or requested changes
+  PRReviewCard = "NonText",
+  PRReviewCardBot = "DiagnosticInfo",
+  PRReviewCardApproved = "DiagnosticOk",
+  PRReviewCardChanges = "DiagnosticError",
   -- Markdown in the description and the comments
   PRReviewMdH1 = "@markup.heading.1",
   PRReviewMdH2 = "@markup.heading.2",

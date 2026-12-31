@@ -179,12 +179,12 @@ query Conversation($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       body createdAt
-      author { login }
+      author { __typename login }
       comments(first: 100) {
         pageInfo { hasNextPage }
         nodes {
           id body createdAt lastEditedAt url viewerDidAuthor authorAssociation
-          author { login }
+          author { __typename login }
           reactionGroups { content reactors { totalCount } }
         }
       }
@@ -192,7 +192,7 @@ query Conversation($owner: String!, $name: String!, $number: Int!) {
         pageInfo { hasNextPage }
         nodes {
           id state body submittedAt lastEditedAt url viewerDidAuthor authorAssociation
-          author { login }
+          author { __typename login }
           reactionGroups { content reactors { totalCount } }
         }
       }

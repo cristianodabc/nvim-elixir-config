@@ -608,12 +608,14 @@ function M.open(target, on_ready, cb, opts)
     end,
   })
   vim.api.nvim_set_current_win(S.main_win)
-  -- The strip shows its key help only when it fits, so it is drawn again when the window changes width.
+  -- The strip shows its key help only when it fits, and the Conversation cards fit the window, so both are drawn again
+  -- when the window changes width.
   vim.api.nvim_create_autocmd("WinResized", {
     group = vim.api.nvim_create_augroup("PRReviewStrip:" .. key, { clear = true }),
     callback = function()
       if M.sessions[key] == S then
         pages.draw_strip(S)
+        pages.refit(S)
       end
     end,
   })
