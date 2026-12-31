@@ -32,8 +32,11 @@ function M.text_width(width)
   return math.max(card - FRAME, MIN_TEXT)
 end
 
+-- The columns `text` takes, whatever window has focus: strdisplaywidth() would add that window's `linebreak` filler.
+-- A control character is drawn as two (`^[`), which nvim_strwidth() counts as one.
 local function columns(text)
-  return vim.api.nvim_strwidth(text)
+  local _, controls = text:gsub("[%z\1-\8\10-\31\127]", "")
+  return vim.api.nvim_strwidth(text) + controls
 end
 
 -- The characters of `text` as { byte offset, columns, character }.
